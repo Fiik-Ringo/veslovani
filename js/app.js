@@ -207,6 +207,7 @@ function finish(stay) {
   clearInterval(timer);
   const done = workout.strokes ? result() : null;
   workout = null;
+  devices.rower.stop();
   wakeLock?.release();
   wakeLock = null;
   localStorage.removeItem('draft');

@@ -163,6 +163,17 @@ export class Rower extends Device {
     }
   }
 
+  // Ukončí trénink a vrátí řízení trenažéru, aby se mu znovu rozsvítil displej.
+  async stop() {
+    if (!this.control || !this.hasControl) return;
+    this.hasControl = false;
+    try {
+      await Promise.all([this.command([0x08, 0x01]), this.command([0x01])]);
+    } catch (e) {
+      note(`stop: ${e}`);
+    }
+  }
+
   // Pošle příkaz a vrátí kód výsledku (1 = úspěch).
   async send(bytes) {
     note(`příkaz: ${bytes.map((b) => b.toString(16).padStart(2, '0')).join(' ')}`);
@@ -241,6 +252,8 @@ export class SimRower extends Device {
   }
 
   async start() {}
+
+  async stop() {}
 
   async setLevel(raw) {
     this.level = Math.max(this.range.min, Math.min(this.range.max, raw));
