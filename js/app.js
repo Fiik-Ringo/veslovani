@@ -53,6 +53,7 @@ function toast(text) {
 const devices = {};
 const tracker = new StrokeTracker();
 let workout = null;
+let lastData = 0;
 let pulse = { value: 0, at: -Infinity };
 const heartRate = () => (performance.now() - pulse.at < 10000 ? pulse.value : 0);
 
@@ -62,8 +63,16 @@ function useDevices(simulate) {
   devices.rower = simulate ? new SimRower() : new Rower();
   devices.hr = simulate ? new SimHeartRate() : new HeartRate();
   devices.rower.addEventListener('data', (e) => {
+    lastData = performance.now();
     const added = tracker.push(e.detail, performance.now());
     workout?.addStrokes(added);
+  });
+  // Platí i pro automatické obnovení spojení během tréninku.
+  devices.rower.addEventListener('state', () => {
+    if (workout && devices.rower.state === 'on') {
+      devices.rower.start();
+      applyResistance();
+    }
   });
   devices.hr.addEventListener('data', (e) => { pulse = { value: e.detail, at: performance.now() }; });
   for (const key of ['rower', 'hr']) devices[key].addEventListener('state', showDevices);
@@ -89,7 +98,6 @@ async function toggleDevice(key) {
   }
   try {
     await d.connect();
-    if (key === 'rower' && workout) applyResistance();
   } catch (e) {
     toast(e.name === 'NotFoundError'
       ? 'Nevybrali jste žádné zařízení. Pokud byl seznam prázdný, zapněte v tabletu polohu a povolte ji Chromu.'
@@ -159,6 +167,7 @@ function startWorkout(program) {
   audio ??= new AudioContext();
   audio.resume();
   keepAwake();
+  if (devices.rower.state === 'on') devices.rower.start();
   clearInterval(timer);
   timer = setInterval(tick, 250);
   location.hash = 'trenink';
@@ -278,6 +287,7 @@ function showWorkout(pos, now) {
   $('resist').hidden = !remote;
   if (remote) set('level', rower.level === null ? '–' : rower.level / rower.range.scale);
   set('notice', !connected ? 'Trenažér není připojený, připojte ho nahoře.'
+    : now - lastData > 5000 ? 'Trenažér neposílá data. Zkuste ho odpojit a znovu připojit.'
     : !remote ? 'Odpor se nastavuje přímo na trenažéru.' : rower.problem);
   set('pause', workout.state === 'paused' ? 'Pokračovat' : 'Pozastavit');
   $('pause').disabled = workout.state === 'waiting';

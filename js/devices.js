@@ -104,7 +104,6 @@ export class Rower extends Device {
     const service = await server.getPrimaryService(FTMS);
     this.control = null;
     this.hasControl = false;
-    await subscribe(service, 0x2ad1, (v) => this.emit('data', parseRowerData(v)));
     try {
       const raw = await (await service.getCharacteristic(0x2ad6)).readValue();
       note(`rozsah odporu: ${hex(raw)}`);
@@ -129,10 +128,43 @@ export class Rower extends Device {
     } catch (e) {
       note(`stav trenažéru: ${e}`);
     }
+    // Ukázka přijatých dat do diagnostiky: nejvýš 20 záznamů, jeden za 5 s.
+    let noted = 0;
+    let notedAt = 0;
+    this.data = await subscribe(service, 0x2ad1, (v) => {
+      if (noted < 20 && Date.now() - notedAt >= 5000) {
+        noted++;
+        notedAt = Date.now();
+        note(`data: ${hex(v)}`);
+      }
+      this.emit('data', parseRowerData(v));
+    });
+  }
+
+  // Příkazy jdou po jednom, trenažér ani prohlížeč je souběžně neumí.
+  command(bytes) {
+    const result = (this.queue ?? Promise.resolve()).then(() => this.send(bytes));
+    this.queue = result.catch(() => {});
+    return result;
+  }
+
+  async takeControl() {
+    if (!this.hasControl) this.hasControl = (await this.command([0x00])) === 1;
+  }
+
+  // Zahájí trénink na trenažéru, jinak nemusí posílat naměřené hodnoty.
+  async start() {
+    if (!this.control) return;
+    try {
+      await this.takeControl();
+      await this.command([0x07]);
+    } catch (e) {
+      note(`start: ${e}`);
+    }
   }
 
   // Pošle příkaz a vrátí kód výsledku (1 = úspěch).
-  async command(bytes) {
+  async send(bytes) {
     note(`příkaz: ${bytes.map((b) => b.toString(16).padStart(2, '0')).join(' ')}`);
     const answer = new Promise((resolve) => {
       const timer = setTimeout(() => resolve(0), 3000);
@@ -147,7 +179,7 @@ export class Rower extends Device {
   }
 
   async sendLevel(raw) {
-    if (!this.hasControl) this.hasControl = (await this.command([0x00])) === 1;
+    await this.takeControl();
     const wide = [0x04, raw & 255, (raw >> 8) & 255];
     if (raw > 255) return this.command(wide);
     const result = await this.command([0x04, raw]);
@@ -207,6 +239,8 @@ export class SimRower extends Device {
       this.emit('data', { rate: Math.round(rate), strokes: this.strokes, power });
     }, 250);
   }
+
+  async start() {}
 
   async setLevel(raw) {
     this.level = Math.max(this.range.min, Math.min(this.range.max, raw));
