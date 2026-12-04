@@ -129,21 +129,29 @@ function levelFor(res) {
 }
 
 function applyResistance() {
-  const segment = workout?.position()?.segment;
-  if (segment && devices.rower.state === 'on' && devices.rower.range) devices.rower.setLevel(levelFor(segment.res));
+  const { rower } = devices;
+  if (!workout || rower.state !== 'on' || !rower.range) return;
+  const segment = workout.position()?.segment;
+  // Volné veslování začíná na odporu z minula.
+  rower.setLevel(segment ? levelFor(segment.res) : settings.level ?? levelFor('light'));
 }
 
 function changeResistance(direction) {
   const { range, level } = devices.rower;
   if (!range || devices.rower.state !== 'on') return;
-  const next = level === null ? levelFor('light') : level + direction * range.step;
+  const next = Math.max(range.min, Math.min(range.max, (level ?? levelFor('light')) + direction * range.step));
+  if (next === level) return;
   devices.rower.setLevel(next);
   // Výkon závisí na skutečném odporu, takže ukáže, které stupně trenažér opravdu má.
   const now = performance.now();
   const shown = (raw) => (raw === null ? '?' : raw / range.scale);
   note(`odpor ${shown(level)} → ${shown(devices.rower.level)}, předtím ${tracker.rate(now).toFixed(1)}/min a ${tracker.watts(now)} W`);
   const segment = workout?.position()?.segment;
-  if (segment) levels[segment.res] = devices.rower.level;
+  if (segment) levels[segment.res] = next;
+  else {
+    settings.level = next;
+    save('settings', settings);
+  }
   if (workout) showWorkout(workout.position(), performance.now());
 }
 
@@ -186,6 +194,7 @@ function startWorkout(program) {
   audio.resume();
   keepAwake();
   if (devices.rower.state === 'on') devices.rower.start();
+  if (!program) applyResistance();
   clearInterval(timer);
   timer = setInterval(tick, 250);
   location.hash = 'trenink';
