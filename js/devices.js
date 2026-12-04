@@ -29,7 +29,14 @@ class Device extends EventTarget {
   }
 
   async connect() {
-    const device = await navigator.bluetooth.requestDevice(this.request);
+    note(`hledám zařízení (Bluetooth ${await navigator.bluetooth.getAvailability() ? 'zapnutý' : 'nedostupný'})`);
+    let device;
+    try {
+      device = await navigator.bluetooth.requestDevice(this.request);
+    } catch (e) {
+      note(`výběr zařízení: ${e}`);
+      throw e;
+    }
     if (this.device !== device) {
       device.addEventListener('gattserverdisconnected', () => this.dropped());
     }
@@ -88,7 +95,7 @@ async function subscribe(service, uuid, handler) {
 }
 
 export class Rower extends Device {
-  request = { filters: [{ services: [FTMS] }, { namePrefix: 'FS-' }], optionalServices: [FTMS] };
+  request = { acceptAllDevices: true, optionalServices: [FTMS] };
   range = null; // rozsah odporu, null = trenažér ho neumí měnit na dálku
   level = null; // poslední známý odpor v jednotkách trenažéru
   problem = '';
@@ -172,10 +179,7 @@ export class Rower extends Device {
 }
 
 export class HeartRate extends Device {
-  request = {
-    filters: [{ services: [HEART_RATE] }, { namePrefix: 'HUAWEI' }],
-    optionalServices: [HEART_RATE],
-  };
+  request = { acceptAllDevices: true, optionalServices: [HEART_RATE] };
 
   async setup(server) {
     const service = await server.getPrimaryService(HEART_RATE);

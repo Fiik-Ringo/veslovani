@@ -91,7 +91,9 @@ async function toggleDevice(key) {
     await d.connect();
     if (key === 'rower' && workout) applyResistance();
   } catch (e) {
-    if (e.name !== 'NotFoundError') toast('Připojení se nezdařilo. Zkuste to znovu.');
+    toast(e.name === 'NotFoundError'
+      ? 'Nevybrali jste žádné zařízení. Pokud byl seznam prázdný, zapněte v tabletu polohu a povolte ji Chromu.'
+      : 'Připojení se nezdařilo. Podrobnosti jsou v Nastavení.');
   }
 }
 
@@ -392,7 +394,7 @@ function settingsView() {
     <label class="check"><input id="sound" type="checkbox"${settings.sound ? ' checked' : ''}>Zvukové signály</label>
     <label class="check"><input id="simulate" type="checkbox"${devices.rower.simulated ? ' checked' : ''}>Vyzkoušet bez trenažéru (simulace)</label>
     <h2>Diagnostika Bluetooth</h2>
-    <pre id="log">${esc(diagnostics.join('\n')) || 'Zatím prázdná.'}</pre>
+    <pre id="log">${esc([navigator.userAgent, ...diagnostics].join('\n'))}</pre>
     <div class="row"><button data-a="copyLog">Kopírovat diagnostiku</button><a class="button" href="#">Zpět</a></div>`;
 }
 
@@ -434,7 +436,7 @@ const actions = {
     location.hash = 'historie';
   },
   copyLog: async () => {
-    await navigator.clipboard.writeText(diagnostics.join('\n'));
+    await navigator.clipboard.writeText([navigator.userAgent, ...diagnostics].join('\n'));
     toast('Zkopírováno.');
   },
 };
