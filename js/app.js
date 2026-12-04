@@ -1,5 +1,5 @@
 import { StrokeTracker } from './ftms.js';
-import { Rower, HeartRate, SimRower, SimHeartRate, diagnostics } from './devices.js';
+import { Rower, HeartRate, SimRower, SimHeartRate, diagnostics, note } from './devices.js';
 import { Workout, DEFAULT_PROGRAMS, RESISTANCE, expand, totalSec } from './workout.js';
 
 const $ = (id) => document.getElementById(id);
@@ -138,6 +138,10 @@ function changeResistance(direction) {
   if (!range || devices.rower.state !== 'on') return;
   const next = level === null ? levelFor('light') : level + direction * range.step;
   devices.rower.setLevel(next);
+  // Výkon závisí na skutečném odporu, takže ukáže, které stupně trenažér opravdu má.
+  const now = performance.now();
+  const shown = (raw) => (raw === null ? '?' : raw / range.scale);
+  note(`odpor ${shown(level)} → ${shown(devices.rower.level)}, předtím ${tracker.rate(now).toFixed(1)}/min a ${tracker.watts(now)} W`);
   const segment = workout?.position()?.segment;
   if (segment) levels[segment.res] = devices.rower.level;
   if (workout) showWorkout(workout.position(), performance.now());
