@@ -75,7 +75,18 @@ function useDevices(simulate) {
     }
   });
   devices.hr.addEventListener('data', (e) => { pulse = { value: e.detail, at: performance.now() }; });
-  for (const key of ['rower', 'hr']) devices[key].addEventListener('state', showDevices);
+  for (const key of ['rower', 'hr']) {
+    const d = devices[key];
+    d.remembered = settings.devices?.[key] ?? null;
+    d.addEventListener('state', () => {
+      showDevices();
+      if (d.state === 'on' && d.device?.name && d.remembered !== d.device.name) {
+        d.remembered = d.device.name;
+        settings.devices = { ...settings.devices, [key]: d.remembered };
+        save('settings', settings);
+      }
+    });
+  }
   showDevices();
 }
 
@@ -99,9 +110,12 @@ async function toggleDevice(key) {
   try {
     await d.connect();
   } catch (e) {
-    toast(e.name === 'NotFoundError'
+    if (e.name === 'NotFoundError' && d.remembered) {
+      toast(`${d.remembered} jste nevybrali. Další klepnutí ukáže všechna zařízení.`);
+      d.remembered = null;
+    } else toast(e.name === 'NotFoundError'
       ? 'Nevybrali jste žádné zařízení. Pokud byl seznam prázdný, zapněte v tabletu polohu a povolte ji Chromu.'
-      : 'Připojení se nezdařilo. Podrobnosti jsou v Nastavení.');
+      : 'Připojení se nezdařilo. Klepněte na připojení znovu.');
   }
 }
 
@@ -404,6 +418,7 @@ function settingsView() {
     <p class="muted">Když ho vyplníte, uvidíte při tréninku i procenta z maxima.</p>
     <label class="check"><input id="sound" type="checkbox"${settings.sound ? ' checked' : ''}>Zvukové signály</label>
     <label class="check"><input id="simulate" type="checkbox"${devices.rower.simulated ? ' checked' : ''}>Vyzkoušet bez trenažéru (simulace)</label>
+    ${settings.devices ? `<h2>Zapamatovaná zařízení</h2><p>${esc(Object.values(settings.devices).join(', '))}</p><button data-a="forget">Zapomenout</button>` : ''}
     <h2>Diagnostika Bluetooth</h2>
     <pre id="log">${esc([navigator.userAgent, ...diagnostics].join('\n'))}</pre>
     <div class="row"><button data-a="copyLog">Kopírovat diagnostiku</button><a class="button" href="#">Zpět</a></div>`;
@@ -445,6 +460,13 @@ const actions = {
     history = history.filter((h) => String(h.id) !== d.id);
     save('history', history);
     location.hash = 'historie';
+  },
+  forget: () => {
+    devices.rower.forget();
+    devices.hr.forget();
+    delete settings.devices;
+    save('settings', settings);
+    render();
   },
   copyLog: async () => {
     await navigator.clipboard.writeText([navigator.userAgent, ...diagnostics].join('\n'));

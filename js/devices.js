@@ -18,6 +18,8 @@ class Device extends EventTarget {
   state = 'off'; // off | connecting | on
   device = null;
   name = '';
+  remembered = null; // název zařízení z minula
+  onDrop = () => this.dropped();
 
   setState(state) {
     this.state = state;
@@ -28,29 +30,41 @@ class Device extends EventTarget {
     this.dispatchEvent(new CustomEvent(type, { detail }));
   }
 
-  async connect() {
-    note(`hledám zařízení (Bluetooth ${await navigator.bluetooth.getAvailability() ? 'zapnutý' : 'nedostupný'})`);
-    let device;
+  // Nabídne jen zapamatované zařízení, jinak všechna v okolí.
+  async choose() {
+    note(`hledám ${this.remembered ?? 'všechna zařízení'} (Bluetooth ${await navigator.bluetooth.getAvailability() ? 'zapnutý' : 'nedostupný'})`);
+    const which = this.remembered ? { filters: [{ namePrefix: this.remembered }] } : { acceptAllDevices: true };
     try {
-      device = await navigator.bluetooth.requestDevice(this.request);
+      const device = await navigator.bluetooth.requestDevice({ ...which, optionalServices: [this.service] });
+      device.addEventListener('gattserverdisconnected', this.onDrop);
+      return device;
     } catch (e) {
       note(`výběr zařízení: ${e}`);
       throw e;
     }
-    if (this.device !== device) {
-      device.addEventListener('gattserverdisconnected', () => this.dropped());
-    }
-    this.device = device;
-    this.name = device.name || 'Bez názvu';
+  }
+
+  // Do zavření aplikace se k už vybranému zařízení připojuje bez výběru.
+  async connect() {
+    this.device ??= await this.choose();
+    this.name = this.device.name || 'Bez názvu';
     this.wanted = true;
     this.setState('connecting');
     try {
       await this.open();
     } catch (e) {
       note(`${this.name}: ${e}`);
+      const cancelled = !this.wanted;
       this.disconnect();
-      throw e;
+      this.device = null;
+      if (!cancelled) throw e;
     }
+  }
+
+  forget() {
+    this.disconnect();
+    this.device = null;
+    this.remembered = null;
   }
 
   async open() {
@@ -95,7 +109,7 @@ async function subscribe(service, uuid, handler) {
 }
 
 export class Rower extends Device {
-  request = { acceptAllDevices: true, optionalServices: [FTMS] };
+  service = FTMS;
   range = null; // rozsah odporu, null = trenažér ho neumí měnit na dálku
   level = null; // poslední známý odpor v jednotkách trenažéru
   problem = '';
@@ -222,7 +236,7 @@ export class Rower extends Device {
 }
 
 export class HeartRate extends Device {
-  request = { acceptAllDevices: true, optionalServices: [HEART_RATE] };
+  service = HEART_RATE;
 
   async setup(server) {
     const service = await server.getPrimaryService(HEART_RATE);
